@@ -1,5 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createCertificateId, createCertificateImage } from './certificate'
+import {
+  COACH_MUTE_STORAGE_KEY,
+  createBattleResultMessage,
+  loadEnglishCoachVoice,
+  readCoachMutedPreference,
+} from './coachMessages'
+import coderMascotUrl from './assets/coder-mascot.svg'
 
 function Result({ currentUserId, onPlayAgain, players, room, winner }) {
   const didWin = winner.winner_user_id === currentUserId
@@ -7,6 +14,15 @@ function Result({ currentUserId, onPlayAgain, players, room, winner }) {
     .find((player) => player.user_id === winner.winner_user_id)
     ?.name?.trim()
   const savedWinnerName = playerWinnerName || winner.winner_name?.trim() || ''
+  const currentPlayerName = players
+    .find((player) => player.user_id === currentUserId)
+    ?.name?.trim()
+  const [coachMessage] = useState(() => createBattleResultMessage({
+    didWin,
+    playerName: didWin ? savedWinnerName || 'Coder' : currentPlayerName || 'Coder',
+  }))
+  const [coachMuted, setCoachMuted] = useState(readCoachMutedPreference)
+  const [coachVoiceNote, setCoachVoiceNote] = useState('')
   const [enteredName, setEnteredName] = useState('')
   const [certificateId] = useState(() => createCertificateId(room.room_code))
   const [battleDate] = useState(() => {
@@ -20,6 +36,8 @@ function Result({ currentUserId, onPlayAgain, players, room, winner }) {
     error: '',
   })
   const [certificateActionError, setCertificateActionError] = useState('')
+  const coachMutedRef = useRef(coachMuted)
+  const speechGenerationRef = useRef(0)
   const certificateName = savedWinnerName || enteredName.trim()
   const certificateBlob = certificatePreparation.name === certificateName
     ? certificatePreparation.blob
@@ -36,6 +54,73 @@ function Result({ currentUserId, onPlayAgain, players, room, winner }) {
     month: 'long',
     day: 'numeric',
   }).format(battleDate)
+
+  const stopResultSpeech = useCallback(() => {
+    speechGenerationRef.current += 1
+    window.speechSynthesis?.cancel()
+  }, [])
+
+  function toggleCoachMuted() {
+    stopResultSpeech()
+    const nextMuted = !coachMutedRef.current
+    coachMutedRef.current = nextMuted
+    setCoachMuted(nextMuted)
+
+    try {
+      window.localStorage.setItem(COACH_MUTE_STORAGE_KEY, String(nextMuted))
+    } catch (error) {
+      console.error('Could not save AI Coach voice preference:', error)
+    }
+  }
+
+  useEffect(() => {
+    let isCurrent = true
+    const generation = speechGenerationRef.current + 1
+    speechGenerationRef.current = generation
+
+    const stopWhenLeaving = () => {
+      isCurrent = false
+      stopResultSpeech()
+    }
+
+    async function speakResultMessage() {
+      if (coachMutedRef.current) return
+      if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+        setCoachVoiceNote('Voice playback is unavailable; the message is shown as text.')
+        return
+      }
+
+      try {
+        const voice = await loadEnglishCoachVoice()
+        if (!isCurrent || generation !== speechGenerationRef.current || coachMutedRef.current) return
+        if (!voice) {
+          setCoachVoiceNote('No en-IN or en-US voice is available; the message is shown as text.')
+          return
+        }
+
+        const utterance = new window.SpeechSynthesisUtterance(coachMessage.text)
+        utterance.voice = voice
+        utterance.lang = voice.lang
+        utterance.rate = coachMessage.rate
+        utterance.pitch = coachMessage.pitch
+        window.speechSynthesis.speak(utterance)
+      } catch (error) {
+        console.error('Could not speak AI Coach result message:', error)
+        if (isCurrent && generation === speechGenerationRef.current) {
+          setCoachVoiceNote('Voice playback is unavailable; the message is shown as text.')
+        }
+      }
+    }
+
+    window.addEventListener('pagehide', stopWhenLeaving)
+    void speakResultMessage()
+
+    return () => {
+      isCurrent = false
+      window.removeEventListener('pagehide', stopWhenLeaving)
+      stopResultSpeech()
+    }
+  }, [coachMessage, stopResultSpeech])
 
   useEffect(() => {
     if (!didWin || !certificateName) return undefined
@@ -73,6 +158,7 @@ function Result({ currentUserId, onPlayAgain, players, room, winner }) {
   }, [certificateId, certificateName, didWin, displayDate, room.level, room.topic])
 
   function downloadCertificate() {
+    stopResultSpeech()
     if (!certificateBlob || isProcessing) return
 
     try {
@@ -91,6 +177,7 @@ function Result({ currentUserId, onPlayAgain, players, room, winner }) {
   }
 
   async function shareCertificate() {
+    stopResultSpeech()
     if (!certificateBlob || isProcessing || !supportsShare) return
 
     setIsProcessing(true)
@@ -134,6 +221,29 @@ function Result({ currentUserId, onPlayAgain, players, room, winner }) {
           <span>WINNER</span>
           <strong>{certificateName || 'Winner'}</strong>
         </div>
+        <aside aria-label="AI Coach result message" className="result-coach" role="status">
+          <div className="ai-coach-bubble">
+            <div className="ai-coach-header">
+              <strong>AI COACH</strong>
+              <button
+                aria-label={coachMuted ? 'Unmute AI Coach voice' : 'Mute AI Coach voice'}
+                aria-pressed={!coachMuted}
+                className="ai-coach-mute"
+                onClick={toggleCoachMuted}
+                title={coachMuted ? 'Unmute voice' : 'Mute voice'}
+                type="button"
+              >
+                {coachMuted ? '🔇' : '🔊'}
+              </button>
+            </div>
+            <p>{coachMessage.text}</p>
+            {coachVoiceNote && <small className="ai-coach-note">{coachVoiceNote}</small>}
+          </div>
+          <div className={`ai-coach-mascot ${didWin ? 'happy' : ''}`} aria-hidden="true">
+            <img src={coderMascotUrl} alt="" />
+            <span className="ai-coach-blink" />
+          </div>
+        </aside>
         {didWin && (
           <div className="certificate-actions">
             {!savedWinnerName && (
@@ -172,7 +282,14 @@ function Result({ currentUserId, onPlayAgain, players, room, winner }) {
             {certificateError && <p className="form-error" role="alert">{certificateError}</p>}
           </div>
         )}
-        <button className="primary-button" onClick={onPlayAgain} type="button">
+        <button
+          className="primary-button"
+          onClick={() => {
+            stopResultSpeech()
+            onPlayAgain()
+          }}
+          type="button"
+        >
           PLAY AGAIN
         </button>
       </section>

@@ -8,6 +8,31 @@ import { getQuestionsFor, levels, topics } from './questions'
 import coderMascotUrl from './assets/coder-mascot.svg'
 import './App.css'
 
+const SEEN_QUESTIONS_KEY = 'seenQuestions'
+const ACTIVE_ROOM_KEY = 'activeRoomId'
+
+function readSeenQuestions() {
+  const storedQuestions = window.localStorage.getItem(SEEN_QUESTIONS_KEY)
+  if (!storedQuestions) return []
+
+  const parsedQuestions = JSON.parse(storedQuestions)
+  if (!Array.isArray(parsedQuestions) || parsedQuestions.some((id) => typeof id !== 'string')) {
+    throw new Error('Saved question history is invalid. Clear the seenQuestions value and try again.')
+  }
+  return parsedQuestions
+}
+
+function storeSeenQuestions(questionIds) {
+  window.localStorage.setItem(SEEN_QUESTIONS_KEY, JSON.stringify(questionIds))
+}
+
+function markQuestionAsSeen(questionId) {
+  const seenQuestions = readSeenQuestions()
+  if (!seenQuestions.includes(questionId)) {
+    storeSeenQuestions([...seenQuestions, questionId])
+  }
+}
+
 function HomeScreen({
   actionError,
   authError,
@@ -258,6 +283,64 @@ function App() {
   }, [])
 
   useEffect(() => {
+    if (!userId || !supabase || currentRoom) return undefined
+
+    let isMounted = true
+
+    async function restoreActiveRoom() {
+      try {
+        const roomId = window.localStorage.getItem(ACTIVE_ROOM_KEY)
+        if (!roomId) return
+
+        const { data: roomData, error: roomError } = await supabase
+          .from('rooms')
+          .select('id, room_code, status, topic, level, question_id')
+          .eq('id', roomId)
+          .maybeSingle()
+        if (roomError) throw roomError
+        if (!roomData) {
+          window.localStorage.removeItem(ACTIVE_ROOM_KEY)
+          return
+        }
+
+        const { data: playerRows, error: playersError } = await supabase
+          .from('room_players')
+          .select('user_id, name, joined_at')
+          .eq('room_id', roomId)
+          .order('joined_at', { ascending: true })
+        if (playersError) throw playersError
+        if (!isMounted) return
+
+        if (roomData.status === 'ready') {
+          try {
+            markQuestionAsSeen(roomData.question_id)
+          } catch (error) {
+            console.error('Could not save question history:', errorText(error))
+          }
+        }
+
+        setCurrentRoom({
+          room_id: roomData.id,
+          room_code: roomData.room_code,
+          status: roomData.status,
+          topic: roomData.topic,
+          level: roomData.level,
+          question_id: roomData.question_id,
+        })
+        setPlayers(playerRows)
+      } catch (error) {
+        if (isMounted) setActionError(`Could not restore the active room: ${errorText(error)}`)
+      }
+    }
+
+    void restoreActiveRoom()
+
+    return () => {
+      isMounted = false
+    }
+  }, [currentRoom, userId])
+
+  useEffect(() => {
     if (!currentRoom?.room_id || !supabase) return undefined
 
     let isMounted = true
@@ -290,6 +373,14 @@ function App() {
       if (playersError) {
         setLobbyError(`Could not load the players: ${playersError.message}`)
         return
+      }
+
+      if (roomData.status === 'ready') {
+        try {
+          markQuestionAsSeen(roomData.question_id)
+        } catch (error) {
+          console.error('Could not save question history:', errorText(error))
+        }
       }
 
       setCurrentRoom({
@@ -347,6 +438,14 @@ function App() {
         throw new Error('Supabase did not return the room details.')
       }
 
+      window.localStorage.setItem(ACTIVE_ROOM_KEY, data[0].room_id)
+      if (data[0].status === 'ready' && data[0].question_id) {
+        try {
+          markQuestionAsSeen(data[0].question_id)
+        } catch (error) {
+          console.error('Could not save question history:', errorText(error))
+        }
+      }
       setCurrentRoom(data[0])
     } catch (error) {
       setActionError(errorText(error))
@@ -356,19 +455,37 @@ function App() {
   }
 
   function createRoom(name, topic, level) {
-    const availableQuestions = getQuestionsFor(topic, level)
-    const selectedQuestion = availableQuestions[Math.floor(Math.random() * availableQuestions.length)]
-    if (!selectedQuestion) {
-      setActionError(`No questions are available for ${topic} at ${level} level.`)
-      return
-    }
+    try {
+      const questionPool = getQuestionsFor(topic, level)
+      const questionIds = new Set(questionPool.map((question) => question.id))
+      const seenQuestions = readSeenQuestions()
+      let availableQuestions = questionPool.filter((question) => !seenQuestions.includes(question.id))
 
-    void requestRoom('create_room', {
-      p_name: name,
-      p_topic: topic,
-      p_level: level,
-      p_question_id: selectedQuestion.id,
-    })
+      if (availableQuestions.length === 0 && questionPool.length > 0) {
+        storeSeenQuestions(seenQuestions.filter((id) => !questionIds.has(id)))
+        availableQuestions = questionPool
+      }
+
+      const selectedQuestion = availableQuestions[Math.floor(Math.random() * availableQuestions.length)]
+      if (!selectedQuestion) {
+        setActionError(`No questions are available for ${topic} at ${level} level.`)
+        return
+      }
+
+      console.info('[Code Battle] Selected question', {
+        questionId: selectedQuestion.id,
+        filteredPoolSize: availableQuestions.length,
+      })
+
+      void requestRoom('create_room', {
+        p_name: name,
+        p_topic: topic,
+        p_level: level,
+        p_question_id: selectedQuestion.id,
+      })
+    } catch (error) {
+      setActionError(`Could not select a question: ${errorText(error)}`)
+    }
   }
 
   function joinRoom(code, name) {
@@ -386,6 +503,7 @@ function App() {
               setCurrentRoom(null)
               setPlayers([])
               setActionError('')
+              window.localStorage.removeItem(ACTIVE_ROOM_KEY)
             }}
             players={players}
             room={currentRoom}

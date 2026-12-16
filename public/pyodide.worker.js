@@ -20,6 +20,7 @@ self.onmessage = async (event) => {
 
     const resultProxy = await pyodide.runPythonAsync(`
 import json
+import traceback
 
 _test_cases = json.loads(submission_tests)
 _result = {
@@ -31,7 +32,7 @@ _result = {
 _namespace = {}
 
 try:
-    exec(submission_code, _namespace)
+    exec(compile(submission_code, "<user_code>", "exec"), _namespace)
     _solution = _namespace.get(submission_function)
     if not callable(_solution):
         raise NameError(f"Define a function named {submission_function}().")
@@ -40,6 +41,8 @@ try:
         try:
             _actual = _solution(*_test_case["args"])
         except Exception as _error:
+            _result["error_type"] = type(_error).__name__
+            _result["traceback"] = traceback.format_exc()
             _result["message"] = (
                 f"Test {_index} raised {type(_error).__name__}: {_error}"
             )
@@ -57,6 +60,8 @@ try:
         _result["all_passed"] = True
         _result["message"] = f"Passed all {len(_test_cases)} test(s)."
 except Exception as _error:
+    _result["error_type"] = type(_error).__name__
+    _result["traceback"] = traceback.format_exc()
     _result["message"] = f"{type(_error).__name__}: {_error}"
 
 _result

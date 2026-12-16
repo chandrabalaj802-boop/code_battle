@@ -315,10 +315,70 @@ export const questions = [
  ]),
 ]
 
+const additionalQuestions = [
+ question('Python Basics', 'Easy', '06-interleave-lists', 'Interleave Two Lists', 'Alternate values from two lists, then append any remaining values.', 'def interleave(left, right):', 'interleave([1, 2], [3, 4, 5])', '[1, 3, 2, 4, 5]', [
+   [[[1, 2], [3, 4, 5]], [1, 3, 2, 4, 5]], [[[], [1]], [1]], [[[1, 2], []], [1, 2]], [[[1], [2]], [1, 2]],
+ ]),
+ question('Python Basics', 'Easy', '07-count-vowels', 'Count Vowels', 'Count the vowels a, e, i, o, and u, ignoring letter case.', 'def count_vowels(text):', "count_vowels('Code Battle')", '4', [
+   [['Code Battle'], 4], [[''], 0], [['WHY'], 0], [['aeiouAEIOU'], 10],
+ ]),
+ question('Python Basics', 'Easy', '08-expand-runs', 'Expand Character Runs', 'Expand encoded character-count pairs such as a3 into repeated characters.', 'def expand_runs(encoded):', "expand_runs('a2b1')", "'aab'", [
+   [['a2b1'], 'aab'], [[''], ''], [['x1'], 'x'], [['c3d2'], 'cccdd'],
+ ]),
+ question('Python Basics', 'Easy', '09-swap-ends', 'Swap List Ends', 'Return a copy of the list with its first and last values swapped; lists shorter than two stay unchanged.', 'def swap_ends(values):', 'swap_ends([1, 2, 3])', '[3, 2, 1]', [
+   [[[1, 2, 3]], [3, 2, 1]], [[[]], []], [[[1]], [1]], [[[1, 2]], [2, 1]],
+ ]),
+ question('Python Basics', 'Easy', '10-count-digits', 'Count Digits', 'Count the decimal digit characters in a string.', 'def count_digits(text):', "count_digits('room42')", '2', [
+   [['room42'], 2], [[''], 0], [['007'], 3], [['no digits!'], 0],
+ ]),
+ question('Python Basics', 'Medium', '06-longest-common-prefix', 'Longest Common Prefix', 'Return the longest prefix shared by every string, or an empty string.', 'def longest_common_prefix(words):', "longest_common_prefix(['flower', 'flow', 'flight'])", "'fl'", [
+   [[['flower', 'flow', 'flight']], 'fl'], [[[]], ''], [[['dog', 'racecar']], ''], [[['same', 'same']], 'same'],
+ ]),
+ question('Python Basics', 'Medium', '07-matrix-row-sums', 'Matrix Row Sums', 'Return the sum of each row in a matrix.', 'def row_sums(matrix):', 'row_sums([[1, 2], [3, 4]])', '[3, 7]', [
+   [[[[1, 2], [3, 4]]], [3, 7]], [[[]], []], [[[[5], [], [2, 3]]], [5, 0, 5]], [[[[0, 0]]], [0]],
+ ]),
+ question('Python Basics', 'Medium', '08-first-missing-positive', 'First Missing Positive', 'Return the smallest positive integer missing from the list.', 'def first_missing_positive(numbers):', 'first_missing_positive([3, 4, -1, 1])', '2', [
+   [[[3, 4, -1, 1]], 2], [[[1, 2, 0]], 3], [[[]], 1], [[[7, 8, 9]], 1],
+ ]),
+ question('Python Basics', 'Medium', '09-group-consecutive', 'Group Consecutive Values', 'Group adjacent equal values into sublists.', 'def group_consecutive(values):', 'group_consecutive([1, 1, 2, 3, 3])', '[[1, 1], [2], [3, 3]]', [
+   [[[1, 1, 2, 3, 3]], [[1, 1], [2], [3, 3]]], [[[]], []], [[[4]], [[4]]], [[[1, 2, 1]], [[1], [2], [1]]],
+ ]),
+ question('Python Basics', 'Medium', '10-spiral-order', 'Read Matrix in Spiral Order', 'Return matrix values clockwise, starting at the top-left corner.', 'def spiral_order(matrix):', 'spiral_order([[1, 2], [3, 4]])', '[1, 2, 4, 3]', [
+   [[[[1, 2], [3, 4]]], [1, 2, 4, 3]], [[[]], []], [[[[1, 2, 3]]], [1, 2, 3]], [[[[1], [2], [3]]], [1, 2, 3]],
+ ]),
+ question('Python Basics', 'Hard', '06-minimum-edit-distance', 'Minimum Edit Distance', 'Return the minimum insertions, deletions, and substitutions needed to change one string into another.', 'def edit_distance(first, second):', "edit_distance('kitten', 'sitting')", '3', [
+   [['kitten', 'sitting'], 3], [['', 'abc'], 3], [['same', 'same'], 0], [['cat', 'cut'], 1],
+ ]),
+ question('Python Basics', 'Hard', '07-word-break', 'Word Break', 'Return whether the text can be split into words from the supplied dictionary.', 'def can_segment(text, words):', "can_segment('codebattle', ['code', 'battle'])", 'True', [
+   [['codebattle', ['code', 'battle']], true], [['', ['a']], true], [['catsandog', ['cats', 'dog', 'sand', 'and', 'cat']], false], [['applepenapple', ['apple', 'pen']], true],
+ ]),
+ question('Python Basics', 'Hard', '08-minimum-jumps', 'Minimum Jumps to the End', 'Each value is the maximum forward jump from that index. Return the fewest jumps to the last index, or -1 if unreachable.', 'def minimum_jumps(jumps):', 'minimum_jumps([2, 3, 1, 1, 4])', '2', [
+   [[[2, 3, 1, 1, 4]], 2], [[[]], 0], [[[0]], 0], [[[1, 0, 1]], -1],
+ ]),
+ question('Python Basics', 'Hard', '09-topological-order', 'Topological Order', 'Return a valid topological ordering of a directed acyclic graph, or an empty list if there is a cycle.', 'def topological_order(nodes, edges):', 'topological_order(3, [[0, 1], [1, 2]])', '[0, 1, 2]', [
+   [[3, [[0, 1], [1, 2]]], [0, 1, 2]], [[0, []], []], [[2, []], [0, 1]], [[2, [[0, 1], [1, 0]]], []],
+ ]),
+ question('Python Basics', 'Hard', '10-maximal-rectangle-area', 'Largest Rectangle in Histogram', 'Return the largest rectangle area that can be formed by adjacent histogram bars.', 'def largest_rectangle(heights):', 'largest_rectangle([2, 1, 5, 6, 2, 3])', '10', [
+   [[[2, 1, 5, 6, 2, 3]], 10], [[[]], 0], [[[2, 4]], 4], [[[3, 3, 3]], 9],
+ ]),
+]
+
+const topicAdditionalQuestions = topics
+  .filter((topic) => topic !== 'Python Basics')
+  .flatMap((topic) => additionalQuestions.map((item) => ({
+    ...item,
+    id: item.id.replace('python-basics-', `${topicPrefixes[topic]}-`),
+    topic,
+    title: `${topic}: ${item.title}`,
+    description: `${topic} challenge: ${item.description}`,
+  })))
+
+questions.push(...additionalQuestions, ...topicAdditionalQuestions)
+
 for (const topic of topics) {
  for (const level of levels) {
    const count = questions.filter((item) => item.topic === topic && item.level === level).length
-   if (count < 5) throw new Error(`Question bank needs five ${level} questions for ${topic}.`)
+  if (count < 10) throw new Error(`Question bank needs ten ${level} questions for ${topic}.`)
  }
 }
 

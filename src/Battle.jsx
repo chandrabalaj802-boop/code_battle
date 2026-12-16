@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Editor from '@monaco-editor/react'
+import {
+  COACH_MUTE_STORAGE_KEY,
+  loadEnglishCoachVoice,
+  readCoachMutedPreference,
+} from './coachMessages'
+import { explainPythonError } from './errorCoach'
 import { getQuestionById } from './questions'
 import { supabase } from './supabase'
+import coderMascotUrl from './assets/coder-mascot.svg'
 
 const EXECUTION_TIMEOUT_MS = 5000
+const COACH_USE_LIMIT = 2
 
 function Battle({ currentUserId, onWinner, players, room }) {
   const question = getQuestionById(room.question_id)
@@ -20,6 +28,7 @@ function Battle({ currentUserId, onWinner, players, room }) {
 
   return (
     <BattleSession
+      key={room.room_id}
       currentUserId={currentUserId}
       onWinner={onWinner}
       players={players}
@@ -30,6 +39,16 @@ function Battle({ currentUserId, onWinner, players, room }) {
 }
 
 function BattleSession({ currentUserId, onWinner, players, question, room }) {
+  const coachStorageKey = `codeBattleCoachUses:${room.room_id}:${currentUserId}`
+  const [coachUses, setCoachUses] = useState(() => {
+    try {
+      const savedUses = Number(window.localStorage.getItem(coachStorageKey))
+      return Number.isInteger(savedUses) ? Math.min(COACH_USE_LIMIT, Math.max(0, savedUses)) : 0
+    } catch (error) {
+      console.error('Could not read AI Coach usage:', error)
+      return 0
+    }
+  })
   const [code, setCode] = useState(question.starterCode)
   const [runtimeStatus, setRuntimeStatus] = useState('loading')
   const [runtimeError, setRuntimeError] = useState('')
@@ -38,10 +57,97 @@ function BattleSession({ currentUserId, onWinner, players, question, room }) {
   const [isRunning, setIsRunning] = useState(false)
   const [workerGeneration, setWorkerGeneration] = useState(0)
   const [result, setResult] = useState(null)
+  const [coachHint, setCoachHint] = useState(null)
+  const [coachError, setCoachError] = useState('')
+  const [coachLanguage, setCoachLanguage] = useState('english')
+  const [coachMuted, setCoachMuted] = useState(readCoachMutedPreference)
+  const [isCoachCelebrating, setIsCoachCelebrating] = useState(false)
+  const [voiceIssue, setVoiceIssue] = useState('')
   const workerRef = useRef(null)
   const timeoutRef = useRef(null)
+  const resultPanelRef = useRef(null)
+  const celebrationTimeoutRef = useRef(null)
+  const runCodeRef = useRef(code)
+  const codeRevisionRef = useRef(0)
+  const runCodeRevisionRef = useRef(0)
   const requestIdRef = useRef(0)
   const runModeRef = useRef('sample')
+  const coachUsesRef = useRef(coachUses)
+  const pendingCoachUsesRef = useRef(0)
+  const coachGenerationRef = useRef(0)
+  const coachMutedRef = useRef(coachMuted)
+
+  const dismissCoach = useCallback(() => {
+    coachGenerationRef.current += 1
+    window.clearTimeout(celebrationTimeoutRef.current)
+    celebrationTimeoutRef.current = null
+    window.speechSynthesis?.cancel()
+    setCoachHint(null)
+    setCoachError('')
+    setIsCoachCelebrating(false)
+    setVoiceIssue('')
+  }, [])
+
+  const showCoachCelebration = useCallback(() => {
+    coachGenerationRef.current += 1
+    window.speechSynthesis?.cancel()
+    window.clearTimeout(celebrationTimeoutRef.current)
+    setCoachHint(null)
+    setCoachError('')
+    setVoiceIssue('')
+    setIsCoachCelebrating(true)
+    celebrationTimeoutRef.current = window.setTimeout(() => {
+      setIsCoachCelebrating(false)
+      celebrationTimeoutRef.current = null
+    }, 2200)
+  }, [])
+
+  const speakCoachHint = useCallback(async (hint, generation) => {
+    if (coachMutedRef.current) return
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+      setVoiceIssue('speech')
+      return
+    }
+
+    try {
+      const voice = await loadEnglishCoachVoice()
+      if (generation !== coachGenerationRef.current || coachMutedRef.current) return
+      if (!voice) {
+        setVoiceIssue('speech')
+        return
+      }
+
+      const speechText = hint.spoken.trim().split(/\s+/).slice(0, 28).join(' ')
+      const utterance = new window.SpeechSynthesisUtterance(speechText)
+      utterance.lang = voice.lang
+      utterance.rate = 1
+      utterance.pitch = 1.15
+      utterance.voice = voice
+      window.speechSynthesis.speak(utterance)
+    } catch (error) {
+      console.error('Could not speak AI Coach hint:', error)
+      setVoiceIssue('speech')
+    }
+  }, [])
+
+  useEffect(() => {
+    const stopSpeech = () => {
+      coachGenerationRef.current += 1
+      window.speechSynthesis?.cancel()
+    }
+    window.addEventListener('pagehide', stopSpeech)
+    return () => {
+      window.removeEventListener('pagehide', stopSpeech)
+      stopSpeech()
+      window.clearTimeout(celebrationTimeoutRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (result || runtimeError) {
+      resultPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+  }, [result, runtimeError])
 
   const claimWinner = useCallback(async () => {
     setIsRecordingWinner(true)
@@ -146,6 +252,65 @@ function BattleSession({ currentUserId, onWinner, players, question, room }) {
           mode: runModeRef.current,
         })
 
+        if (!testResult.all_passed && testResult.error_type) {
+          setCoachHint(null)
+          setCoachError('')
+          setVoiceIssue('')
+
+          if (
+            runCodeRevisionRef.current === codeRevisionRef.current
+            && coachUsesRef.current + pendingCoachUsesRef.current < COACH_USE_LIMIT
+          ) {
+            const coachGeneration = coachGenerationRef.current + 1
+            coachGenerationRef.current = coachGeneration
+            pendingCoachUsesRef.current += 1
+
+            void explainPythonError({
+              errorType: testResult.error_type,
+              traceback: testResult.traceback ?? '',
+              code: runCodeRef.current,
+              errorMessage: testResult.message ?? '',
+            })
+              .then((hint) => {
+                if (
+                  requestIdRef.current === event.data.requestId
+                  && runCodeRevisionRef.current === codeRevisionRef.current
+                  && coachGenerationRef.current === coachGeneration
+                ) {
+                  const nextCoachUses = coachUsesRef.current + 1
+                  coachUsesRef.current = nextCoachUses
+                  setCoachUses(nextCoachUses)
+                  try {
+                    window.localStorage.setItem(coachStorageKey, String(nextCoachUses))
+                  } catch (error) {
+                    console.error('Could not save AI Coach usage:', error)
+                  }
+                  setCoachHint({ ...hint, requestId: event.data.requestId })
+                  void speakCoachHint(hint, coachGeneration)
+                }
+              })
+              .catch((error) => {
+                console.error('Could not prepare AI Coach hint:', error)
+                if (
+                  runCodeRevisionRef.current === codeRevisionRef.current
+                  && coachGenerationRef.current === coachGeneration
+                ) {
+                  setCoachError('The AI Coach could not prepare a hint for this error.')
+                }
+              })
+              .finally(() => {
+                pendingCoachUsesRef.current = Math.max(0, pendingCoachUsesRef.current - 1)
+              })
+          }
+        }
+
+        if (
+          testResult.all_passed
+          && runCodeRevisionRef.current === codeRevisionRef.current
+        ) {
+          showCoachCelebration()
+        }
+
         if (testResult.all_passed && runModeRef.current === 'all') {
           void claimWinner()
         }
@@ -167,17 +332,28 @@ function BattleSession({ currentUserId, onWinner, players, question, room }) {
       worker.terminate()
       if (workerRef.current === worker) workerRef.current = null
     }
-  }, [claimWinner, workerGeneration])
+  }, [
+    claimWinner,
+    coachStorageKey,
+    showCoachCelebration,
+    speakCoachHint,
+    workerGeneration,
+  ])
 
   function runTests(mode) {
     const worker = workerRef.current
     if (!worker || runtimeStatus !== 'ready') return
 
+    dismissCoach()
     const tests = mode === 'sample' ? [question.tests[0]] : question.tests
     const requestId = requestIdRef.current + 1
     requestIdRef.current = requestId
+    runCodeRef.current = code
+    runCodeRevisionRef.current = codeRevisionRef.current
     runModeRef.current = mode
     setResult(null)
+    setCoachHint(null)
+    setCoachError('')
     setRuntimeError('')
     setIsRunning(true)
 
@@ -203,6 +379,24 @@ function BattleSession({ currentUserId, onWinner, players, question, room }) {
       functionName: question.functionName,
       tests,
     })
+  }
+
+  function changeCoachLanguage(language) {
+    setCoachLanguage(language)
+  }
+
+  function toggleCoachMuted() {
+    coachGenerationRef.current += 1
+    const nextMuted = !coachMutedRef.current
+    coachMutedRef.current = nextMuted
+    setCoachMuted(nextMuted)
+    if (nextMuted) window.speechSynthesis?.cancel()
+
+    try {
+      window.localStorage.setItem(COACH_MUTE_STORAGE_KEY, String(nextMuted))
+    } catch (error) {
+      console.error('Could not save AI Coach voice preference:', error)
+    }
   }
 
   const statusText = runtimeError
@@ -266,7 +460,11 @@ function BattleSession({ currentUserId, onWinner, players, question, room }) {
               height="420px"
               language="python"
               loading={<div className="editor-loading">Loading code editor...</div>}
-              onChange={(value) => setCode(value ?? '')}
+              onChange={(value) => {
+                codeRevisionRef.current += 1
+                setCode(value ?? '')
+                dismissCoach()
+              }}
               options={{
                 ariaLabel: 'Python solution code',
                 automaticLayout: true,
@@ -281,6 +479,9 @@ function BattleSession({ currentUserId, onWinner, players, question, room }) {
             />
           </div>
           <div className="editor-actions">
+            <span className={`coach-hints-left ${coachUses >= COACH_USE_LIMIT ? 'depleted' : ''}`} role="status">
+              Hints left: {COACH_USE_LIMIT - coachUses}
+            </span>
             <button
               className="secondary-button"
               disabled={isRunning || isRecordingWinner || runtimeStatus !== 'ready'}
@@ -298,16 +499,105 @@ function BattleSession({ currentUserId, onWinner, players, question, room }) {
               {isRunning ? 'RUNNING...' : isRecordingWinner ? 'RECORDING...' : 'SUBMIT'}
             </button>
           </div>
-          {runtimeError && <p className="runtime-error" role="alert">{runtimeError}</p>}
+          {runtimeError && (
+            <p className="runtime-error" ref={resultPanelRef} role="alert">
+              {runtimeError}
+            </p>
+          )}
           {winnerError && <p className="runtime-error" role="alert">{winnerError}</p>}
           {result && (
-            <div className={`run-result ${result.kind}`} role={result.kind === 'error' ? 'alert' : 'status'}>
+            <div
+              className={`run-result ${result.kind}`}
+              ref={resultPanelRef}
+              role={result.kind === 'error' ? 'alert' : 'status'}
+            >
               <strong>{result.kind === 'success' ? 'PASSED' : 'CHECK FAILED'}</strong>
               <span>{result.message}</span>
               {result.passed !== undefined && (
                 <small>{result.passed} / {result.total} tests passed</small>
               )}
             </div>
+          )}
+          {coachError && <p className="runtime-error" role="alert">{coachError}</p>}
+          {(coachHint || isCoachCelebrating) && (
+            <aside aria-label="AI Coach hint" className="ai-coach" role="status">
+              <div className="ai-coach-bubble">
+                <div className="ai-coach-header">
+                  <strong>AI COACH</strong>
+                  {coachHint && (
+                    <span>
+                      {coachLanguage === 'english'
+                        ? `Line ${coachHint.line}`
+                        : `வரி ${coachHint.line}`}
+                    </span>
+                  )}
+                  <button
+                    aria-label="Close AI Coach"
+                    className="ai-coach-close"
+                    onClick={dismissCoach}
+                    type="button"
+                  >
+                    X
+                  </button>
+                </div>
+                <div className="ai-coach-controls">
+                  <div className="ai-coach-language" aria-label="Coach language" role="group">
+                    <button
+                      aria-pressed={coachLanguage === 'english'}
+                      className={coachLanguage === 'english' ? 'active' : ''}
+                      onClick={() => changeCoachLanguage('english')}
+                      type="button"
+                    >
+                      English
+                    </button>
+                    <button
+                      aria-pressed={coachLanguage === 'tamil'}
+                      className={coachLanguage === 'tamil' ? 'active' : ''}
+                      onClick={() => changeCoachLanguage('tamil')}
+                      type="button"
+                    >
+                      தமிழ்
+                    </button>
+                  </div>
+                  <button
+                    aria-label={coachMuted ? 'Unmute AI Coach voice' : 'Mute AI Coach voice'}
+                    aria-pressed={!coachMuted}
+                    className="ai-coach-mute"
+                    onClick={toggleCoachMuted}
+                    title={coachMuted ? 'Unmute voice' : 'Mute voice'}
+                    type="button"
+                  >
+                    {coachMuted ? '🔇' : '🔊'}
+                  </button>
+                </div>
+                {coachHint && (
+                  <>
+                    <p>{coachHint[coachLanguage].explanation}</p>
+                    <p>
+                      <strong>{coachLanguage === 'english' ? 'HINT:' : 'குறிப்பு:'}</strong>{' '}
+                      {coachHint[coachLanguage].hint}
+                    </p>
+                    <small>Hints left: {COACH_USE_LIMIT - coachUses}</small>
+                  </>
+                )}
+                {isCoachCelebrating && (
+                  <p className="ai-coach-happy">
+                    {coachLanguage === 'english' ? 'Super! Fixed!' : 'அருமை! சரிசெய்துவிட்டீர்கள்!'}
+                  </p>
+                )}
+                {voiceIssue && (
+                  <small className="ai-coach-note">
+                    {coachLanguage === 'tamil'
+                      ? 'ஆங்கிலக் குரல் கிடைக்கவில்லை; உரை மட்டும் காட்டப்படுகிறது.'
+                      : 'English voice is unavailable; showing text only.'}
+                  </small>
+                )}
+              </div>
+              <div className={`ai-coach-mascot ${isCoachCelebrating ? 'happy' : ''}`} aria-hidden="true">
+                <img src={coderMascotUrl} alt="" />
+                <span className="ai-coach-blink" />
+              </div>
+            </aside>
           )}
         </section>
       </div>
