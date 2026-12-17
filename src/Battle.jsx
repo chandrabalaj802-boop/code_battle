@@ -28,7 +28,7 @@ function Battle({ currentUserId, onWinner, players, room }) {
 
   return (
     <BattleSession
-      key={room.room_id}
+      key={`${room.room_id}:${room.question_id}`}
       currentUserId={currentUserId}
       onWinner={onWinner}
       players={players}
@@ -39,7 +39,7 @@ function Battle({ currentUserId, onWinner, players, room }) {
 }
 
 function BattleSession({ currentUserId, onWinner, players, question, room }) {
-  const coachStorageKey = `codeBattleCoachUses:${room.room_id}:${currentUserId}`
+  const coachStorageKey = `codeBattleCoachUses:${room.room_id}:${room.question_id}:${currentUserId}`
   const [coachUses, setCoachUses] = useState(() => {
     try {
       const savedUses = Number(window.localStorage.getItem(coachStorageKey))
@@ -76,6 +76,15 @@ function BattleSession({ currentUserId, onWinner, players, question, room }) {
   const pendingCoachUsesRef = useRef(0)
   const coachGenerationRef = useRef(0)
   const coachMutedRef = useRef(coachMuted)
+
+  const handleWinner = useCallback((winner) => {
+    try {
+      window.localStorage.removeItem(coachStorageKey)
+    } catch (error) {
+      console.error('Could not clear AI Coach usage:', error)
+    }
+    onWinner(winner)
+  }, [coachStorageKey, onWinner])
 
   const dismissCoach = useCallback(() => {
     coachGenerationRef.current += 1
@@ -140,8 +149,13 @@ function BattleSession({ currentUserId, onWinner, players, question, room }) {
       window.removeEventListener('pagehide', stopSpeech)
       stopSpeech()
       window.clearTimeout(celebrationTimeoutRef.current)
+      try {
+        window.localStorage.removeItem(coachStorageKey)
+      } catch (error) {
+        console.error('Could not clear AI Coach usage:', error)
+      }
     }
-  }, [])
+  }, [coachStorageKey])
 
   useEffect(() => {
     if (result || runtimeError) {
@@ -163,13 +177,13 @@ function BattleSession({ currentUserId, onWinner, players, question, room }) {
         throw new Error('Supabase did not return the winner details.')
       }
 
-      onWinner(data[0])
+      handleWinner(data[0])
     } catch (error) {
       setWinnerError(`Could not record the winner: ${error instanceof Error ? error.message : 'Unexpected Supabase error.'}`)
     } finally {
       setIsRecordingWinner(false)
     }
-  }, [onWinner, room.room_id])
+  }, [handleWinner, room.room_id])
 
   useEffect(() => {
     let isMounted = true
@@ -188,7 +202,7 @@ function BattleSession({ currentUserId, onWinner, players, question, room }) {
         return
       }
 
-      if (data) onWinner(data)
+      if (data) handleWinner(data)
     }
 
     const channel = supabase
@@ -211,7 +225,7 @@ function BattleSession({ currentUserId, onWinner, players, question, room }) {
       isMounted = false
       void supabase.removeChannel(channel)
     }
-  }, [onWinner, room.room_id])
+  }, [handleWinner, room.room_id])
 
   useEffect(() => {
     let isMounted = true

@@ -12,7 +12,7 @@ function Leaderboard({ onHome }) {
   const [rows, setRows] = useState([])
   const [isLoading, setIsLoading] = useState(Boolean(supabase))
   const [errorMessage, setErrorMessage] = useState(
-    supabase ? '' : 'Supabase is not configured. Check the VITE_SUPABASE values in .env.',
+    supabase ? '' : 'Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.',
   )
 
   useEffect(() => {

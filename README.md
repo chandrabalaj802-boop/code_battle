@@ -1,16 +1,53 @@
-# React + Vite
+# Code Battle
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Code Battle is a real-time 1v1 Python coding game. Create a room, invite a friend, and race to solve a shared challenge.
 
-Currently, two official plugins are available:
+## Features
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- 1v1 rooms with shareable room codes
+- Choose a topic and difficulty level
+- Question bank with sample and full test cases
+- In-browser Python execution powered by Pyodide
+- AI Coach hints with optional voice and English/Tamil text
+- Winner certificate
+- Realtime leaderboard
 
-## React Compiler
+## Tech stack
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- React 19 and Vite
+- Supabase Auth (anonymous sessions), PostgreSQL, RPC, and Realtime
+- Monaco Editor
+- Pyodide
+- Browser Speech Synthesis API
 
-## Expanding the Oxlint configuration
+## Run locally
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+1. Install Node.js and npm.
+2. Install dependencies:
+
+   ```sh
+   npm install
+   ```
+
+3. Copy `.env.example` to `.env` and set the Supabase project URL and anon key.
+4. In the Supabase dashboard, enable anonymous sign-ins and run `supabase-schema.sql` in the SQL Editor.
+5. Start the development server:
+
+   ```sh
+   npm run dev
+   ```
+
+Create a production build with `npm run build`; preview it with `npm run preview`.
+
+## Environment variables
+
+| Variable | Description |
+| --- | --- |
+| `VITE_SUPABASE_URL` | Supabase project URL |
+| `VITE_SUPABASE_ANON_KEY` | Supabase anon/public key; never use a `service_role` key in this frontend |
+
+Both variables are required for room creation, joining, results, and the leaderboard.
+
+## Live link
+
+_Add the deployed Vercel URL here._

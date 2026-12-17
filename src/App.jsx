@@ -231,7 +231,7 @@ function errorText(error) {
 function App() {
   const [userId, setUserId] = useState('')
   const [authError, setAuthError] = useState(
-    supabase ? '' : 'Supabase is not configured. Check the two VITE_SUPABASE values in .env.',
+    supabase ? '' : 'Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.',
   )
   const [isAuthLoading, setIsAuthLoading] = useState(Boolean(supabase))
   const [isBusy, setIsBusy] = useState(false)
@@ -341,7 +341,7 @@ function App() {
   }, [currentRoom, userId])
 
   useEffect(() => {
-    if (!currentRoom?.room_id || !supabase) return undefined
+    if (!currentRoom?.room_id || currentRoom.status === 'ready' || !supabase) return undefined
 
     let isMounted = true
     const roomId = currentRoom.room_id
@@ -420,7 +420,7 @@ function App() {
       isMounted = false
       void supabase.removeChannel(channel)
     }
-  }, [currentRoom?.room_id])
+  }, [currentRoom?.room_id, currentRoom?.status])
 
   async function requestRoom(rpcName, parameters) {
     if (!supabase || !userId) {
@@ -472,11 +472,6 @@ function App() {
         return
       }
 
-      console.info('[Code Battle] Selected question', {
-        questionId: selectedQuestion.id,
-        filteredPoolSize: availableQuestions.length,
-      })
-
       void requestRoom('create_room', {
         p_name: name,
         p_topic: topic,
@@ -514,8 +509,13 @@ function App() {
 
       return (
         <Battle
+          key={`${currentRoom.room_id}:${currentRoom.question_id}`}
           currentUserId={userId}
-          onWinner={setWinner}
+          onWinner={(battleWinner) => {
+            setWinner(battleWinner)
+            setLobbyError('')
+            window.localStorage.removeItem(ACTIVE_ROOM_KEY)
+          }}
           players={players}
           room={currentRoom}
         />
